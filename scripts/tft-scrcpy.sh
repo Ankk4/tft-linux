@@ -9,7 +9,11 @@ Usage: tft-scrcpy.sh [options]
 Options:
   --audio          Forward phone audio (off by default for lower latency)
   --screen-off     Turn the phone screen off while mirroring
-  --h264           Force H.264 instead of H.265
+  --h265           Use H.265 instead of H.264 (smaller stream, more latency)
+  --h264           Use H.264 (default; kept for compatibility)
+  --size N         Max video dimension (default 1920; 1280-1600 = lower latency)
+  --fps N          Max capture fps (default 60; 90/120 if the phone and game run faster)
+  --no-tune        Don't pass low-latency encoder options
   --wireless       Prefer a TCP/IP adb device if one is connected
   --serial SERIAL  Use a specific adb serial (USB or IP:port)
   -h, --help       Show this help
@@ -22,7 +26,10 @@ EOF
 
 AUDIO=0
 SCREEN_OFF=0
-CODEC=h265
+CODEC=h264
+MAX_SIZE=1920
+MAX_FPS=60
+TUNE=1
 PREFER_WIRELESS=0
 SERIAL="${ADB_SERIAL:-}"
 
@@ -31,6 +38,10 @@ while [[ $# -gt 0 ]]; do
     --audio) AUDIO=1; shift ;;
     --screen-off) SCREEN_OFF=1; shift ;;
     --h264) CODEC=h264; shift ;;
+    --h265) CODEC=h265; shift ;;
+    --size) MAX_SIZE="${2:?}"; shift 2 ;;
+    --fps) MAX_FPS="${2:?}"; shift 2 ;;
+    --no-tune) TUNE=0; shift ;;
     --wireless) PREFER_WIRELESS=1; shift ;;
     --serial) SERIAL="${2:?}"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
@@ -95,47 +106,45 @@ fi
 
 echo "Using device: $SERIAL"
 
-ARGS=(
-  --serial="$SERIAL"
-  --video-codec="$CODEC"
-  --max-size=1920
-  --max-fps=60
-  --window-title=TFT
-  --stay-awake
-  --keyboard=uhid
-)
+# Encoder hints (Android MediaFormat keys): realtime priority, emit each frame
+# as soon as it is encoded, no B-frames. Encoders ignore keys they don't know.
+LOW_LATENCY_OPTS="priority:int=0,latency:int=1,max-bframes:int=0"
 
-if [[ "$AUDIO" -eq 0 ]]; then
-  ARGS+=(--no-audio)
-fi
-if [[ "$SCREEN_OFF" -eq 1 ]]; then
-  ARGS+=(--turn-screen-off)
-fi
+build_args() {
+  local codec="$1" tune="$2"
+  ARGS=(
+    --serial="$SERIAL"
+    --video-codec="$codec"
+    --max-size="$MAX_SIZE"
+    --max-fps="$MAX_FPS"
+    --window-title=TFT
+    --stay-awake
+    --keyboard=uhid
+  )
+  [[ "$tune" -eq 1 ]] && ARGS+=(--video-codec-options="$LOW_LATENCY_OPTS")
+  [[ "$AUDIO" -eq 0 ]] && ARGS+=(--no-audio)
+  [[ "$SCREEN_OFF" -eq 1 ]] && ARGS+=(--turn-screen-off)
+  return 0
+}
 
 # shellcheck disable=SC2206
 EXTRA=( ${TFT_SCRCPY_EXTRA:-} )
 
+build_args "$CODEC" "$TUNE"
 set +e
 scrcpy "${ARGS[@]}" "${EXTRA[@]}"
 status=$?
 set -e
 
-# H.265 sometimes unsupported; retry once with H.264
-if [[ $status -ne 0 && "$CODEC" == "h265" ]]; then
-  echo "scrcpy failed with H.265 (exit $status); retrying with H.264..." >&2
-  ARGS=(
-    --serial="$SERIAL"
-    --video-codec=h264
-    --max-size=1920
-    --max-fps=60
-    --window-title=TFT
-    --stay-awake
-    --keyboard=uhid
-  )
-  [[ "$AUDIO" -eq 0 ]] && ARGS+=(--no-audio)
-  [[ "$SCREEN_OFF" -eq 1 ]] && ARGS+=(--turn-screen-off)
+# Exit 1 = start failure (2 = device disconnected). Retry once with plain
+# H.264 and no encoder options in case the codec or options were rejected.
+if [[ $status -eq 1 && ( "$CODEC" != "h264" || "$TUNE" -eq 1 ) ]]; then
+  echo "scrcpy failed (exit $status); retrying with plain H.264..." >&2
+  build_args h264 0
+  set +e
   scrcpy "${ARGS[@]}" "${EXTRA[@]}"
   status=$?
+  set -e
 fi
 
 exit "$status"

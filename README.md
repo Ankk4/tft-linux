@@ -3,9 +3,20 @@
 Play Team Fight Tactics from your Linux desktop by mirroring a real Android
 phone with [scrcpy](https://github.com/Genymobile/scrcpy).
 
-As of 2026, Riot's mobile anti-cheat (`libmvg`) makes TFT crash on Waydroid and
+As of 2026, Riot's mobile anti-cheat makes TFT crash on Waydroid and
 commercial emulators. The PC client needs desktop Vanguard (not viable on
 Linux). A physical phone is the workable path.
+
+## Quick start
+
+```bash
+./scripts/tft-scrcpy.sh                 # basic: mirror + touch, audio on the phone
+./scripts/tft-scrcpy.sh --audio         # forward phone audio to the PC
+./scripts/tft-scrcpy.sh --screen-off    # phone screen off while mirroring
+./scripts/tft-scrcpy.sh --wireless      # use a Wi-Fi adb connection
+./scripts/tft-scrcpy.sh --size 1600     # smaller stream = lower latency
+./scripts/tft-scrcpy.sh --serial SERIAL # pick a specific device (USB or IP:port)
+```
 
 ## Dependencies
 
@@ -73,7 +84,7 @@ Install **Teamfight Tactics** from the Play Store on the phone and sign in.
 ./scripts/tft-scrcpy.sh
 ```
 
-Defaults: H.265 @ 60 fps, max dimension 1920, no audio forwarding (game audio
+Defaults: H.264 @ 60 fps, max dimension 1920, low-latency encoder hints, no audio forwarding (game audio
 stays on the phone), stay-awake, UHID keyboard for chat. Mouse click/drag maps
 to touch (what TFT needs).
 
@@ -83,9 +94,42 @@ Useful flags:
 |------|--------|
 | `--audio` | Forward phone audio to the PC |
 | `--screen-off` | Blank the phone display while mirroring |
-| `--h264` | Force H.264 if H.265 fails |
+| `--size N` | Max video dimension (default 1920) |
+| `--fps N` | Max capture fps (default 60) |
+| `--h265` | Use H.265 (less bandwidth, more latency; mainly for Wi-Fi) |
+| `--no-tune` | Skip the low-latency encoder options |
 | `--wireless` | Prefer a TCP/IP adb device |
 | `--serial SERIAL` | Pin a specific device |
+
+## Lowering latency
+
+Mirroring always adds some delay over playing on the phone. Each frame is
+captured, encoded, sent, decoded and drawn by the compositor. The launcher
+already cuts what it can. In order of impact:
+
+1. **Use USB**, not Wi-Fi. Wi-Fi adds delay and jitter.
+2. **H.264** (default). Phone hardware encoders and the PC's software decoder
+   are faster with it than with H.265. H.265 only saves bandwidth, which USB
+   doesn't need.
+3. **Smaller stream**: `--size 1600` or `--size 1280` means fewer pixels to
+   encode and decode. Go as low as stays readable.
+4. **Let Hyprland tear** for the TFT window. This skips up to a frame of
+   compositor delay:
+
+   ```
+   general {
+       allow_tearing = true
+   }
+   windowrule = immediate on, match:title ^TFT$
+   ```
+
+   Tearing only kicks in when the window is fullscreen (`Alt`+`f`).
+5. **Higher fps** (`--fps 90` or `--fps 120`) only helps if the game runs
+   above 60 fps on the phone. Turn on its high frame rate setting first.
+6. **Phone performance mode** / turn off battery saver. A throttled phone
+   encodes more slowly.
+
+Run with `TFT_SCRCPY_EXTRA='--print-fps'` to check the actual frame rate.
 
 ## Wireless (optional)
 
@@ -113,7 +157,8 @@ With USB already authorized and phone on the same Wi-Fi:
 | `unauthorized` | Unlock phone, accept RSA; or revoke USB debugging authorizations and replug |
 | Permission denied on `/dev/bus/usb/...` | udev rule + `adbusers` group + re-login (see above) |
 | Device invisible despite udev rule | Toggle USB debugging off/on; try another cable; enable extra ADB toggles if your vendor has them |
-| Black / laggy video | Try `--h264`; lower size: `TFT_SCRCPY_EXTRA='--max-size=1280' ./scripts/tft-scrcpy.sh` |
+| Black / laggy video | Lower size: `--size 1280`; see *Lowering latency* |
+| Fails to start | The launcher retries plain H.264 automatically; or pass `--no-tune` |
 
 ## Why not Waydroid / Wine?
 
