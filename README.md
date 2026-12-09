@@ -98,8 +98,32 @@ Useful flags:
 | `--fps N` | Max capture fps (default 60) |
 | `--h265` | Use H.265 (less bandwidth, more latency; mainly for Wi-Fi) |
 | `--no-tune` | Skip the low-latency encoder options |
+| `--no-keys` | Don't start the hotkey mapper |
 | `--wireless` | Prefer a TCP/IP adb device |
 | `--serial SERIAL` | Pin a specific device |
+
+## Hotkeys (D, F, 1-5)
+
+TFT mobile ignores the keyboard, so `scripts/tft-keys.py` turns keys into
+taps. Keys only count while the scrcpy window has focus. Set it up once:
+
+```bash
+./scripts/tft-keys.py --calibrate
+```
+
+Start a game, hold the phone in landscape, and tap each button **on the
+phone itself** when asked: Reroll (`D`), Buy XP (`F`), shop slots (`1`-`5`).
+The map is saved to `~/.config/tft-linux/keys.conf`. After that,
+`tft-scrcpy.sh` starts the mapper automatically.
+
+- `F12` pauses/resumes hotkeys (e.g. while typing in chat).
+- Add another key: `./scripts/tft-keys.py --calibrate KEY_G`.
+- Holding a key holds the touch.
+- `E`/`W` (sell/move the unit under the cursor) aren't supported, because the
+  mapper can't see the mouse position. Drag units instead.
+
+The mapper runs a second, control-only scrcpy-server session to inject
+the taps, so it needs no root and no extra installs.
 
 ## Lowering latency
 
@@ -158,6 +182,7 @@ With USB already authorized and phone on the same Wi-Fi:
 | Permission denied on `/dev/bus/usb/...` | udev rule + `adbusers` group + re-login (see above) |
 | Device invisible despite udev rule | Toggle USB debugging off/on; try another cable; enable extra ADB toggles if your vendor has them |
 | Black / laggy video | Lower size: `--size 1280`; see *Lowering latency* |
+| Hotkeys do nothing | Click the scrcpy window first; check `F12` didn't pause them; re-run `--calibrate` |
 | Fails to start | The launcher retries plain H.264 automatically; or pass `--no-tune` |
 
 ## Why not Waydroid / Wine?

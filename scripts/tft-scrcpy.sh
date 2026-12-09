@@ -14,6 +14,7 @@ Options:
   --size N         Max video dimension (default 1920; 1280-1600 = lower latency)
   --fps N          Max capture fps (default 60; 90/120 if the phone and game run faster)
   --no-tune        Don't pass low-latency encoder options
+  --no-keys        Don't start the hotkey mapper (tft-keys.py)
   --wireless       Prefer a TCP/IP adb device if one is connected
   --serial SERIAL  Use a specific adb serial (USB or IP:port)
   -h, --help       Show this help
@@ -30,6 +31,7 @@ CODEC=h264
 MAX_SIZE=1920
 MAX_FPS=60
 TUNE=1
+KEYS=1
 PREFER_WIRELESS=0
 SERIAL="${ADB_SERIAL:-}"
 
@@ -42,6 +44,7 @@ while [[ $# -gt 0 ]]; do
     --size) MAX_SIZE="${2:?}"; shift 2 ;;
     --fps) MAX_FPS="${2:?}"; shift 2 ;;
     --no-tune) TUNE=0; shift ;;
+    --no-keys) KEYS=0; shift ;;
     --wireless) PREFER_WIRELESS=1; shift ;;
     --serial) SERIAL="${2:?}"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
@@ -129,6 +132,18 @@ build_args() {
 
 # shellcheck disable=SC2206
 EXTRA=( ${TFT_SCRCPY_EXTRA:-} )
+
+# Hotkeys -> taps (TFT mobile ignores the keyboard). Needs a calibrated map.
+KEYS_CONF="${XDG_CONFIG_HOME:-$HOME/.config}/tft-linux/keys.conf"
+if [[ "$KEYS" -eq 1 ]]; then
+  if [[ -f "$KEYS_CONF" ]]; then
+    "$(dirname "$0")/tft-keys.py" --serial "$SERIAL" &
+    KEYS_PID=$!
+    trap 'kill "$KEYS_PID" 2>/dev/null' EXIT
+  else
+    echo "Hotkeys off: run scripts/tft-keys.py --calibrate to set them up." >&2
+  fi
+fi
 
 build_args "$CODEC" "$TUNE"
 set +e
